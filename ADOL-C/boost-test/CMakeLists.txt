@@ -21,6 +21,7 @@ set(SOURCE_FILES
     matrix.cpp
     pdouble.cpp
     traceCompositeTests.cpp
+    tracelessADValue.cpp
     tracelessCompositeTests.cpp
     tracelessOperatorScalar.cpp
     tracelessOperatorVector.cpp
