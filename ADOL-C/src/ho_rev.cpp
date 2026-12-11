@@ -1654,9 +1654,15 @@ int hov_ti_reverse(
                 }
               } else {
                 if (coval == 1) {
-                  for (int i = 0; i < k; i++) { /* ! no temporary */
-                    Aarg[i] += Ares[i];
-                    Ares[i] = 0.0;
+                  /* For a reflexive operation (arg == res) the identity map
+                     must pass the adjoint through unchanged.  Aarg and Ares
+                     then point to the same storage, so adding Ares to Aarg
+                     and clearing Ares would double and then erase it. */
+                  if (arg != res) {
+                    for (int i = 0; i < k; i++) { /* ! no temporary */
+                      Aarg[i] += Ares[i];
+                      Ares[i] = 0.0;
+                    }
                   }
                 } else {
                   /* coval is an int > 1 */
