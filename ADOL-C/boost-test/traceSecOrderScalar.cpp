@@ -1,3 +1,4 @@
+#include <array>
 #include <vector>
 #define BOOST_TEST_DYN_LINK
 #include <boost/test/unit_test.hpp>
@@ -5530,6 +5531,58 @@ BOOST_AUTO_TEST_CASE(customCylinderCoord_HOS_Reverse) {
   BOOST_TEST(Z[0][1] == y3x3x1Derivative, tt::tolerance(tol));
   BOOST_TEST(Z[1][1] == y3x3x2Derivative, tt::tolerance(tol));
   BOOST_TEST(Z[2][1] == y3x3x3Derivative, tt::tolerance(tol));
+}
+
+BOOST_AUTO_TEST_CASE(RoundingHessian) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+
+  std::array<double, 2> x{.5, .75};
+  adouble ax1, ax2;
+  double y;
+
+  trace_on(tapeId);
+  ax1 <<= x[0];
+  ax2 <<= x[1];
+  adouble ay = floor(ax1 * ax1) + ceil(ax2 * ax2);
+  ay >>= y;
+  trace_off();
+
+  Matrix<double> H(2, 2);
+  BOOST_REQUIRE(hess_mat(tapeId, 2, 2, x, ADOLC::Identity<double>(2), H) >= 0);
+  for (int i = 0; i < 2; ++i)
+    for (int j = 0; j < 2; ++j)
+      BOOST_TEST(H[i][j] == 0.);
+}
+
+BOOST_AUTO_TEST_CASE(CbrtOperator_HOS_Reverse_Temporary) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+
+  double x = -2., y;
+  adouble ax;
+
+  trace_on(tapeId);
+  ax <<= x;
+  adouble ay = cbrt(ax + 1.);
+  ay >>= y;
+  trace_off();
+
+  // cbrt(-1 + t) = -1 + t/3 + t^2/9 + 5t^3/81 + ...
+  Matrix<double> X(1, 2), Y(1, 2), Z(1, 3);
+  X[0][0] = 1.;
+  X[0][1] = 0.;
+  BOOST_REQUIRE(hos_forward(tapeId, 1, 1, 2, 3, &x, X.data(), &y, Y.data()) >=
+                0);
+  BOOST_TEST(y == -1., tt::tolerance(tol));
+  BOOST_TEST(Y[0][0] == 1. / 3., tt::tolerance(tol));
+  BOOST_TEST(Y[0][1] == 1. / 9., tt::tolerance(tol));
+
+  double u = 1.;
+  BOOST_REQUIRE(hos_reverse(tapeId, 1, 1, 2, &u, Z.data()) >= 0);
+  BOOST_TEST(Z[0][0] == 1. / 3., tt::tolerance(tol));
+  BOOST_TEST(Z[0][1] == 2. / 9., tt::tolerance(tol));
+  BOOST_TEST(Z[0][2] == 5. / 27., tt::tolerance(tol));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

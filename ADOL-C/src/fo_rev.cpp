@@ -1079,7 +1079,7 @@ int int_reverse_safe(
 #if defined(_INT_REV_)
         size_t aTmp = *Ares;
         ARES_INC = 0;
-        ;
+        AARG2_INC |= aTmp;
         AARG1_INC |= aTmp;
 #else
         revreal aTmp = *Ares;
@@ -1518,7 +1518,7 @@ int int_reverse_safe(
         rp_T[arg] = evalCtx.loadNextReverse<TayInfo>(
             tape.tapestats(TayInfo::bufferSize));
       if (TARG == 0.0)
-        r0 = 0.0;
+        r0 = coval == 1.0 ? 1.0 : 0.0;
       else
         r0 *= coval / TARG; // r0 = r0 * n / x
 #endif                      /* !_NTIGHT_ */
@@ -1887,7 +1887,7 @@ int int_reverse_safe(
       ASSIGN_A(Aarg, ADJOINT_BUFFER[arg])
 
 #if !defined(_NTIGHT_)
-      coval = (coval != floor(TARG1));
+      coval = (coval != floor(TARG));
 #endif /* !_NTIGHT_ */
 
       FOR_0_LE_l_LT_p {

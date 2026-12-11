@@ -1,3 +1,4 @@
+#include <array>
 #include <vector>
 #define BOOST_TEST_DYN_LINK
 #include <boost/test/unit_test.hpp>
@@ -224,6 +225,28 @@ BOOST_AUTO_TEST_CASE(MultOperator_FOS_Reverse) {
 
   BOOST_TEST(z[0] == aDerivative, tt::tolerance(tol));
   BOOST_TEST(z[1] == bDerivative, tt::tolerance(tol));
+}
+
+BOOST_AUTO_TEST_CASE(MultOperator_INT_Reverse_Temporary) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+  adouble x, y;
+  double value;
+
+  trace_on(tapeId, 1);
+  x <<= 3.;
+  y <<= 1.;
+  adouble z = x * (y + 1.);
+  z >>= value;
+  trace_off();
+
+  ADOLC::Matrix<bitword_t> seed(1, 1);
+  ADOLC::Matrix<bitword_t> result(1, 2);
+  seed[0][0] = 1;
+  BOOST_REQUIRE(int_reverse_safe(tapeId, 1, 2, 1, seed.data(), result.data()) >=
+                0);
+  BOOST_TEST(result[0][0] == 1u);
+  BOOST_TEST(result[0][1] == 1u);
 }
 
 BOOST_AUTO_TEST_CASE(AddOperator_ZOS_Forward) {
@@ -2581,14 +2604,12 @@ BOOST_AUTO_TEST_CASE(PowOperator_FOS_Forward_1) {
   BOOST_TEST(y[0] == a, tt::tolerance(tol));
   BOOST_TEST(yd[0] == aDerivative, tt::tolerance(tol));
 }
-/*
-BOOST_AUTO_TEST_CASE(PowOperator_FOS_Reverse_1)
-{
+
+BOOST_AUTO_TEST_CASE(PowOperator_FOS_Reverse_1) {
   double a = 2.3, e = 3.5, aout;
 
-
-const auto tapeId = createNewTape();
-setCurrentTape(tapeId);
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
 
   adouble ad;
 
@@ -2601,7 +2622,6 @@ setCurrentTape(tapeId);
   trace_off();
 
   double aDerivative = e * std::pow(a, e - 1.);
-  a = std::pow(a, e);
 
   std::vector<double> u(1);
   std::vector<double> z(1);
@@ -2611,9 +2631,8 @@ setCurrentTape(tapeId);
   fos_reverse(tapeId, 1, 1, u, z);
 
   BOOST_TEST(z[0] == aDerivative, tt::tolerance(tol));
-
 }
-*/
+
 BOOST_AUTO_TEST_CASE(PowOperator_ZOS_Forward_2) {
   double a = 2.3, b = 3.5, out;
 
@@ -2812,125 +2831,24 @@ BOOST_AUTO_TEST_CASE(PowOperator_FOS_Reverse_3) {
   BOOST_TEST(z[0] == aderivative, tt::tolerance(tol));
 }
 
-/* Frexp does not nead to be testad, because it is non-differentiable. */
-/*
-BOOST_AUTO_TEST_CASE(LdexpOperator_ZOS_Forward_1)
-{
-  double a = 4., b = 3., out;
-
-
-const auto tapeId = createNewTape();
-setCurrentTape(tapeId);
-
- adouble
-ad; adouble bd;
+BOOST_AUTO_TEST_CASE(FrexpOperator_ZOS_Forward_Temporary) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+  adouble x;
+  double value;
+  int exponent;
+  const double point = 3.;
 
   trace_on(tapeId);
-  ad <<= a;
-  bd <<= b;
-
-  ad = ldexp(ad, bd);
-
-  ad >>= out;
+  x <<= point;
+  adouble y = frexp(2. * x, &exponent);
+  y >>= value;
   trace_off();
 
-  a = a * std::pow(2., b);
-
-  BOOST_TEST(out == a, tt::tolerance(tol));
-
-  std::vector<double> x(2);
-  std::vector<double> y(1);
-
-  x[0] = 4.;
-  x[1] = 3.;
-
-  zos_forward(tapeId, 1, 2, 0, x, y);
-
-  BOOST_TEST(y[0] == a, tt::tolerance(tol));
-
+  BOOST_REQUIRE(zos_forward(tapeId, 1, 1, 0, &point, &value) >= 0);
+  BOOST_TEST(value == .75);
 }
 
-BOOST_AUTO_TEST_CASE(LdexpOperator_FOS_Forward_1)
-{
-  double a = 4., b = 3., out;
-
-
-const auto tapeId = createNewTape();
-setCurrentTape(tapeId);
- adouble
-ad; adouble bd;
-
-  trace_on(tapeId);
-  ad <<= a;
-  bd <<= b;
-
-  ad = ldexp(ad, bd);
-
-  ad >>= out;
-  trace_off();
-
-  double aDerivative = std::pow(2., b);
-  double bDerivative = a * std::log(2.) * std::pow(2., b);
-  a = a * std::pow(2., b);
-
-  std::vector<double> x(2);
-  std::vector<double> xd(2);
-  std::vector<double> y(1);
-  std::vector<double> yd(1);
-
-  x[0] = 4.;
-  x[1] = 3.;
-  xd[0] = 1.;
-  xd[1] = 0.;
-
-  fos_forward(tapeId, 1, 2, 0, x, xd, y, yd);
-
-  BOOST_TEST(y[0] == a, tt::tolerance(tol));
-  BOOST_TEST(yd[0] == aDerivative, tt::tolerance(tol));
-
-  xd[0] = 0.;
-  xd[1] = 1.;
-
-  fos_forward(tapeId, 1, 2, 0, x, xd, y, yd);
-
-  BOOST_TEST(yd[0] == bDerivative, tt::tolerance(tol));
-
-}
-
-BOOST_AUTO_TEST_CASE(LdexpOperator_FOS_Reverse_1)
-{
-  double a = 4., b = 3., out;
-
-
-const auto tapeId = createNewTape();
-setCurrentTape(tapeId);
- adouble
-ad; adouble bd;
-
-  trace_on(tapeId, 1);
-  ad <<= a;
-  bd <<= b;
-
-  ad = ldexp(ad, bd);
-
-  ad >>= out;
-  trace_off();
-
-  double aDerivative = std::pow(2., b);
-  double bDerivative = a * std::log(2.) * std::pow(2., b);
-
-  std::vector<double> u(1);
-  std::vector<double> z(2);
-
-  u[0] = 1.;
-
-  fos_reverse(tapeId, 1, 2, u, z);
-
-  BOOST_TEST(z[0] == aDerivative, tt::tolerance(tol));
-  BOOST_TEST(z[1] == bDerivative, tt::tolerance(tol));
-
-}
-*/
 BOOST_AUTO_TEST_CASE(LdexpOperator_ZOS_Forward_2) {
   double a = 4., aout;
   int e = 3;
@@ -3023,108 +2941,6 @@ BOOST_AUTO_TEST_CASE(LdexpOperator_FOS_Reverse_2) {
 
   BOOST_TEST(z[0] == aDerivative, tt::tolerance(tol));
 }
-/*
-BOOST_AUTO_TEST_CASE(LdexpOperator_ZOS_Forward_3)
-{
-  double a = 4., e = 3., eout;
-
-
-const auto tapeId = createNewTape();
-setCurrentTape(tapeId);
-
-  adouble ad;
-
-  trace_on(tapeId);
-  ad <<= e;
-
-  ad = ldexp(a, ad);
-
-  ad >>= eout;
-  trace_off();
-
-  e = a * std::pow(2., e);
-
-  BOOST_TEST(eout == e, tt::tolerance(tol));
-
-  std::vector<double> x(1);
-  std::vector<double> y(1);
-
-  x[0] = 3.;
-
-  zos_forward(tapeId, 1, 1, 0, x, y);
-
-  BOOST_TEST(y[0] == e, tt::tolerance(tol));
-
-}
-
-BOOST_AUTO_TEST_CASE(LdexpOperator_FOS_Forward_3)
-{
-  double a = 4., e = 3., eout;
-
-
-const auto tapeId = createNewTape();
-setCurrentTape(tapeId);
-
-  adouble ad;
-
-  trace_on(tapeId);
-  ad <<= e;
-
-  ad = ldexp(a, ad);
-
-  ad >>= eout;
-  trace_off();
-
-  double aderivative = a * std::log(2.) * std::pow(2., e);
-  e = std::pow(a, e);
-
-  std::vector<double> x(1);
-  std::vector<double> xd(1);
-  std::vector<double> y(1);
-  std::vector<double> yd(1);
-
-  x[0] = 3.;
-  xd[0] = 1.;
-
-  fos_forward(tapeId, 1, 1, 0, x, xd, y, yd);
-
-  BOOST_TEST(y[0] == e, tt::tolerance(tol));
-  BOOST_TEST(yd[0] == aderivative, tt::tolerance(tol));
-
-}
-
-BOOST_AUTO_TEST_CASE(LdexpOperator_FOS_Reverse_3)
-{
-  double a = 4., e = 3., eout;
-
-
-const auto tapeId = createNewTape();
-setCurrentTape(tapeId);
-
-  adouble ad;
-
-  trace_on(tapeId, 1);
-  ad <<= e;
-
-  ad = ldexp(a, ad);
-
-  ad >>= eout;
-  trace_off();
-
-  double aderivative = a * std::log(2.) * std::pow(2., e);
-  e = a * std::pow(2., e);
-
-  std::vector<double> u(1);
-  std::vector<double> z(1);
-
-  u[0] = 1.;
-
-  fos_reverse(tapeId, 1, 1, u, z);
-
-  BOOST_TEST(z[0] == aderivative, tt::tolerance(tol));
-
-}
-*/
 
 BOOST_AUTO_TEST_CASE(FabsOperator_ZOS_Forward) {
   double a = 1.4, b = -5., c = 0., aout;
@@ -4767,6 +4583,27 @@ BOOST_AUTO_TEST_CASE(FminOperator_FOS_Reverse_1) {
 
   BOOST_TEST(z1[0] == 0.5, tt::tolerance(tol));
   BOOST_TEST(z1[1] == 0.5, tt::tolerance(tol));
+}
+
+BOOST_AUTO_TEST_CASE(FminOperator_FOS_Reverse_Lvalue) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+  adouble x, y;
+  double value;
+
+  trace_on(tapeId, 1);
+  x <<= .5;
+  y <<= .75;
+  adouble t = x * x;
+  adouble z = fmin(t, y) * y;
+  z >>= value;
+  trace_off();
+
+  // Use the values saved during recording, before replay recomputes the min.
+  std::array<double, 2> g;
+  const double seed = 1.;
+  BOOST_REQUIRE(fos_reverse(tapeId, 1, 2, &seed, g.data()) >= 0);
+  BOOST_TEST(g[1] == .25);
 }
 
 BOOST_AUTO_TEST_CASE(FminOperator_ZOS_Forward_2) {
@@ -6548,14 +6385,15 @@ BOOST_AUTO_TEST_CASE(CondassignOperator_FOS_Forward) {
   BOOST_TEST(y[0] == 3.5, tt::tolerance(tol));
   BOOST_TEST(yd[0] == 0.1, tt::tolerance(tol));
 }
-/*
-BOOST_AUTO_TEST_CASE(CondassignOperator_FOS_Reverse)
-{
+
+BOOST_AUTO_TEST_CASE(CondassignOperator_FOS_Reverse) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
   double out;
   adouble cond, arg1, arg2;
   adouble p;
 
-  trace_on(tapeId);
+  trace_on(tapeId, 1);
   cond <<= 1.;
   arg1 <<= 3.5;
   arg2 <<= 5.3;
@@ -6578,9 +6416,8 @@ BOOST_AUTO_TEST_CASE(CondassignOperator_FOS_Reverse)
   BOOST_TEST(z[0] == 0., tt::tolerance(tol));
   BOOST_TEST(z[1] == aDerivative, tt::tolerance(tol));
   BOOST_TEST(z[2] == bDerivative, tt::tolerance(tol));
-
 }
-*/
+
 BOOST_AUTO_TEST_CASE(CondeqassignOperator_ZOS_Forward) {
   double out;
 
@@ -6656,14 +6493,15 @@ BOOST_AUTO_TEST_CASE(CondeqassignOperator_FOS_Forward) {
   BOOST_TEST(y[0] == 3.5, tt::tolerance(tol));
   BOOST_TEST(yd[0] == 0.1, tt::tolerance(tol));
 }
-/*
-BOOST_AUTO_TEST_CASE(CondeqassignOperator_FOS_Reverse)
-{
+
+BOOST_AUTO_TEST_CASE(CondeqassignOperator_FOS_Reverse) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
   double out;
   adouble cond, arg1, arg2;
   adouble p;
 
-  trace_on(tapeId);
+  trace_on(tapeId, 1);
   cond <<= 1.;
   arg1 <<= 3.5;
   arg2 <<= 5.3;
@@ -6686,9 +6524,7 @@ BOOST_AUTO_TEST_CASE(CondeqassignOperator_FOS_Reverse)
   BOOST_TEST(z[0] == 0., tt::tolerance(tol));
   BOOST_TEST(z[1] == aDerivative, tt::tolerance(tol));
   BOOST_TEST(z[2] == bDerivative, tt::tolerance(tol));
-
 }
-*/
 
 /* Boolean operations only alter the trace, if advancad branching is
  * activatad.  This advancad branching is not testad here.
@@ -6714,10 +6550,11 @@ BOOST_AUTO_TEST_CASE(TraceCompNeqOperatorPrimal) {
   adouble ad(a);
   adouble bd(b);
 
-  int n = (ad != bd);
+  double n = static_cast<double>(ad != bd);
   int m = (a != b);
 
   BOOST_TEST(n == m, tt::tolerance(tol));
+  BOOST_TEST(static_cast<double>((ad + 1.) != (bd + 1.)) == m);
 
   int k = (ad != a);
   int l = (a != a);
@@ -6734,10 +6571,11 @@ BOOST_AUTO_TEST_CASE(TraceCompEqOperatorPrimal) {
   adouble ad(a);
   adouble bd(b);
 
-  int n = (ad == bd);
+  double n = static_cast<double>(ad == bd);
   int m = (a == b);
 
   BOOST_TEST(n == m, tt::tolerance(tol));
+  BOOST_TEST(static_cast<double>((ad + 1.) == (bd + 1.)) == m);
 
   int k = (ad == a);
   int l = (a == a);
@@ -6754,10 +6592,11 @@ BOOST_AUTO_TEST_CASE(TraceCompLeqOperatorPrimal) {
   adouble ad(a);
   adouble bd(b);
 
-  int n = (ad <= bd);
+  double n = static_cast<double>(ad <= bd);
   int m = (a <= b);
 
   BOOST_TEST(n == m, tt::tolerance(tol));
+  BOOST_TEST(static_cast<double>((ad + 1.) <= (bd + 1.)) == m);
 
   int k = (ad <= a);
   int l = (a <= a);
@@ -6774,10 +6613,11 @@ BOOST_AUTO_TEST_CASE(TraceCompGeqOperatorPrimal) {
   adouble ad(a);
   adouble bd(b);
 
-  int n = (ad >= bd);
+  double n = static_cast<double>(ad >= bd);
   int m = (a >= b);
 
   BOOST_TEST(n == m, tt::tolerance(tol));
+  BOOST_TEST(static_cast<double>((ad + 1.) >= (bd + 1.)) == m);
 
   int k = (ad >= a);
   int l = (a >= a);
@@ -6794,10 +6634,11 @@ BOOST_AUTO_TEST_CASE(TraceCompLeOperatorPrimal) {
   adouble ad(a);
   adouble bd(b);
 
-  int n = (ad < bd);
+  double n = static_cast<double>(ad < bd);
   int m = (a < b);
 
   BOOST_TEST(n == m, tt::tolerance(tol));
+  BOOST_TEST(static_cast<double>((ad + 1.) < (bd + 1.)) == m);
 
   int k = (ad < a);
   int l = (a < a);
@@ -6814,10 +6655,11 @@ BOOST_AUTO_TEST_CASE(TraceCompGeOperatorPrimal) {
   adouble ad(a);
   adouble bd(b);
 
-  int n = (ad > bd);
+  double n = static_cast<double>(ad > bd);
   int m = (a > b);
 
   BOOST_TEST(n == m, tt::tolerance(tol));
+  BOOST_TEST(static_cast<double>((ad + 1.) > (bd + 1.)) == m);
 
   int k = (ad > a);
   int l = (a > a);
@@ -6868,16 +6710,6 @@ BOOST_AUTO_TEST_CASE(IsfiniteOperatorPrimal) {
   ad.value(std::numeric_limits<double>::infinity());
   BOOST_TEST(!isfinite(ad), tt::tolerance(tol));
 }
-
-/* Implementation of PowOperator_FOS_Reverse_1 does not work.  Why?
- * Apparently, PowOperator_FOS_Reverse_3 works fine (for some reason...).
- * Also, the implementations for LdexpOperator_1 and LdexpOperator_3 do
- * not work. It seems, that no implementations of ldexp(double, adouble)
- * and ldexp(adouble, adouble) exist.
- * Implementation for CondeqassignOperator_FOS_Reverse and
- * CondassignOperator_FOS_Reverse do not work either (same error message)
- * as for PowOperator_FOS_Reverse_1...).
- */
 
 /* What does reverse mode do for fmax(), fmin() with a = b? */
 

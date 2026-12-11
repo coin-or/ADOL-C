@@ -4,6 +4,7 @@
 #include "../const.h"
 #include <adolc/adolc.h>
 #include <array>
+#include <cmath>
 
 namespace tt = boost::test_tools;
 
@@ -49,9 +50,10 @@ BOOST_AUTO_TEST_CASE(PowOne_Lvalue_Hessian) {
   const auto tapeId = createNewTape();
   setCurrentTape(tapeId);
 
+  const std::array<double, 1> in{0.0};
   trace_on(tapeId);
   adouble x;
-  x <<= 0.0;
+  x <<= in[0];
   adouble t = x * x;
   adouble y = pow(t, 1.0); // lvalue overload: arg != res
   double value;
@@ -60,9 +62,8 @@ BOOST_AUTO_TEST_CASE(PowOne_Lvalue_Hessian) {
 
   BOOST_TEST(value == 0.0, tt::tolerance(tol));
 
-  const std::array<double, 1> point{0.0};
   Matrix<double> H(1, 1);
-  BOOST_REQUIRE(hess_mat(tapeId, 1, 1, point, Identity<double>(1), H) >= 0);
+  BOOST_REQUIRE(hess_mat(tapeId, 1, 1, in, Identity<double>(1), H) >= 0);
   BOOST_TEST(H[0][0] == 2.0, tt::tolerance(tol));
 }
 
@@ -70,9 +71,10 @@ BOOST_AUTO_TEST_CASE(PowOne_Rvalue_Hessian) {
   const auto tapeId = createNewTape();
   setCurrentTape(tapeId);
 
+  const std::array<double, 1> in{0.0};
   trace_on(tapeId);
   adouble x;
-  x <<= 0.0;
+  x <<= in[0];
   adouble t = x * x;
   adouble y = pow(1.0 * t, 1.0); // rvalue overload: arg == res
   double value;
@@ -81,10 +83,91 @@ BOOST_AUTO_TEST_CASE(PowOne_Rvalue_Hessian) {
 
   BOOST_TEST(value == 0.0, tt::tolerance(tol));
 
-  const std::array<double, 1> point{0.0};
   Matrix<double> H(1, 1);
-  BOOST_REQUIRE(hess_mat(tapeId, 1, 1, point, Identity<double>(1), H) >= 0);
+  BOOST_REQUIRE(hess_mat(tapeId, 1, 1, in, Identity<double>(1), H) >= 0);
   BOOST_TEST(H[0][0] == 2.0, tt::tolerance(tol));
+}
+
+BOOST_AUTO_TEST_CASE(IntegerPowersAtZero) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+
+  const std::array<double, 2> in{0.0, 0.0};
+  adouble x, y;
+  double value;
+
+  trace_on(tapeId);
+  x <<= in[0];
+  y <<= in[1];
+  adouble z = pow(1.0 * x, 1.0) + pow(x * x, 2.0) + pow(y, 3.0) + pow(y, 4.0);
+  z >>= value;
+  trace_off();
+
+  std::array<double, 2> g;
+  BOOST_REQUIRE(gradient(tapeId, 2, in, g) >= 0);
+  BOOST_TEST(g[0] == 1.0);
+
+  Matrix<double> H(2, 2);
+  BOOST_REQUIRE(hess_mat(tapeId, 2, 2, in, Identity<double>(2), H) >= 0);
+  BOOST_TEST(H[1][1] == 0.0);
+
+  // Along (t,t) the function is t + t^3 + 2t^4.
+  Matrix<double> X(2, 4), Y(1, 4), Z(2, 5);
+  X[0][0] = 1.0;
+  X[1][0] = 1.0;
+  std::array<double, 1> out;
+  BOOST_REQUIRE(hos_forward(tapeId, 1, 2, 4, 5, in, X, out, Y) >= 0);
+  BOOST_TEST(Y[0][1] == 0.0);
+  BOOST_TEST(Y[0][2] == 1.0);
+  BOOST_TEST(Y[0][3] == 2.0);
+
+  const std::array<double, 1> u{1.0};
+  BOOST_REQUIRE(hos_reverse(tapeId, 1, 2, 4, u, Z) >= 0);
+  BOOST_TEST(Z[1][1] == 0.0);
+  BOOST_TEST(Z[1][2] == 3.0);
+  BOOST_TEST(Z[1][3] == 4.0);
+}
+
+BOOST_AUTO_TEST_CASE(PowFractional_Rvalue_Hessian) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+
+  std::array<double, 1> in{0.0};
+  adouble x;
+  double value;
+
+  trace_on(tapeId);
+  x <<= in[0];
+  adouble y = pow(1.0 * x, 1.5);
+  y >>= value;
+  trace_off();
+
+  Matrix<double> H(1, 1);
+  BOOST_REQUIRE(hess_mat(tapeId, 1, 1, in, Identity<double>(1), H) >= 0);
+  BOOST_TEST(std::isinf(H[0][0]));
+
+  in[0] = 1.e-20;
+  BOOST_REQUIRE(hess_mat(tapeId, 1, 1, in, Identity<double>(1), H) >= 0);
+  BOOST_TEST(H[0][0] == 7.5e9, tt::tolerance(tol));
+}
+
+BOOST_AUTO_TEST_CASE(PowNegative_Rvalue_Hessian) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+
+  const std::array<double, 1> in{0.0};
+  adouble x;
+  double value;
+
+  trace_on(tapeId);
+  x <<= in[0];
+  adouble y = pow(1.0 * x, -1.0);
+  y >>= value;
+  trace_off();
+
+  Matrix<double> H(1, 1);
+  BOOST_REQUIRE(hess_mat(tapeId, 1, 1, in, Identity<double>(1), H) >= 0);
+  BOOST_TEST(std::isnan(H[0][0]));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
