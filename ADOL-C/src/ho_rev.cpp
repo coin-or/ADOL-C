@@ -1622,63 +1622,39 @@ int hov_ti_reverse(
           AARG_INC_O;
 
           VEC_COMPUTED_CHECK
-          if (fabs(Targ[0]) > ADOLC_EPS) {
-            divide(k, Tres, Targ, rp_Ttemp.data());
-            for (int i = 0; i < k; i++) {
-              rp_Ttemp[i] *= coval;
-              /*                 printf(" EPS i %d %f\n",i,rp_Ttemp[i]); */
+          if (coval == 1.0) {
+            // The identity passes the adjoint through unchanged when arg ==
+            // res.
+            if (arg != res) {
+              for (int i = 0; i < k; ++i) {
+                Aarg[i] += Ares[i];
+                Ares[i] = 0.0;
+              }
             }
+          } else if (fabs(Targ[0]) <= ADOLC_EPS && coval >= 2.0 && coval <= k &&
+                     coval == floor(coval)) {
+            // Form n*x^(n-1) directly to avoid division by a tiny or zero base.
+            for (int i = 0; i < k; ++i)
+              rp_Ttemp[i] = coval * Targ[i];
+            for (int n = 3; n <= coval; ++n)
+              conv(k, rp_Ttemp.data(), Targ, rp_Ttemp.data());
             inconv0(k, Ares, rp_Ttemp.data(), Aarg);
+          } else if (Targ[0] != 0.0) {
+            divide(k, Tres, Targ, rp_Ttemp.data());
+            for (int i = 0; i < k; ++i)
+              rp_Ttemp[i] *= coval;
+            inconv0(k, Ares, rp_Ttemp.data(), Aarg);
+          } else if (coval > k && coval == floor(coval)) {
+            // At zero, x^(n-1) has no terms below degree n-1.
+            zeroset(k, Ares);
           } else {
-            if (coval <= 0.0) {
-              for (int i = 0; i < k; i++) {
+            // Clear the result first since it may share the argument's row.
+            for (int i = 0; i < k; ++i) {
+              Ares[i] = 0.0;
+              if (coval <= i)
                 Aarg[i] = tape.make_nan();
-                Ares[i] = 0;
-              }
-            } else {
-              /* coval not a whole number */
-              if (coval - floor(coval) != 0) {
-                for (int i = 0; i < k; i++) {
-                  if (coval - i > 1) {
-                    Aarg[i] = 0;
-                    Ares[i] = 0;
-                  }
-                  if ((coval - i < 1) && (coval - i > 0)) {
-                    Aarg[i] = tape.make_inf();
-                    Ares[i] = 0;
-                  }
-                  if (coval - i < 0) {
-                    Aarg[i] = tape.make_nan();
-                    Ares[i] = 0;
-                  }
-                }
-              } else {
-                if (coval == 1) {
-                  /* For a reflexive operation (arg == res) the identity map
-                     must pass the adjoint through unchanged.  Aarg and Ares
-                     then point to the same storage, so adding Ares to Aarg
-                     and clearing Ares would double and then erase it. */
-                  if (arg != res) {
-                    for (int i = 0; i < k; i++) { /* ! no temporary */
-                      Aarg[i] += Ares[i];
-                      Ares[i] = 0.0;
-                    }
-                  }
-                } else {
-                  /* coval is an int > 1 */
-                  /* the following is not efficient but at least it works */
-                  /* it reformulates x^n into x* ... *x n times */
-
-                  copyAndZeroset(k, Ares, rp_Atemp.data());
-                  inconv(k, rp_Atemp.data(), Targ, Aarg);
-                  inconv(k, rp_Atemp.data(), Targ, Aarg);
-                  if (coval == 3) {
-                    conv(k, Aarg, Targ, rp_Atemp.data());
-                    for (int i = 0; i < k; i++)
-                      Aarg[i] = 2.0 * rp_Atemp[i];
-                  }
-                }
-              }
+              else if (coval < i + 1)
+                Aarg[i] = tape.make_inf();
             }
           }
           VEC_COMPUTED_END
@@ -1694,6 +1670,7 @@ int hov_ti_reverse(
       break;
 
       /*--------------------------------------------------------------------------*/
+    case cbrt_op:
     case sqrt_op: /* sqrt_op */
       res =
           evalCtx.loadNextReverse<LocInfo>(tape.tapestats(LocInfo::bufferSize));
@@ -1717,7 +1694,13 @@ int hov_ti_reverse(
           AARG_INC_O;
 
           VEC_COMPUTED_CHECK
-          recipr(k, 0.5, Tres, rp_Ttemp.data());
+          if (operation == cbrt_op) {
+            // For y = cbrt(x), dy/dx = 1 / (3 * y^2).
+            conv(k, Tres, Tres, rp_Ttemp2.data());
+            recipr(k, 1.0 / 3.0, rp_Ttemp2.data(), rp_Ttemp.data());
+          } else {
+            recipr(k, 0.5, Tres, rp_Ttemp.data());
+          }
           VEC_COMPUTED_END
           inconv0(k, Ares, rp_Ttemp.data(), Aarg);
 
@@ -1727,18 +1710,6 @@ int hov_ti_reverse(
         }
 
       GET_TAYL(res, k, p)
-      break;
-
-      /*--------------------------------------------------------------------------*/
-    case cbrt_op: /* cbrt_op */
-      res =
-          evalCtx.loadNextReverse<LocInfo>(tape.tapestats(LocInfo::bufferSize));
-      arg =
-          evalCtx.loadNextReverse<LocInfo>(tape.tapestats(LocInfo::bufferSize));
-      ADOLCError::fail(ADOLCError::ErrorType::HO_OP_NOT_IMPLEMENTED,
-                       CURRENT_LOCATION,
-                       ADOLCError::FailInfo{.info7 = operation});
-
       break;
 
       /*--------------------------------------------------------------------------*/
@@ -1982,37 +1953,7 @@ int hov_ti_reverse(
       break;
 
       /*--------------------------------------------------------------------------*/
-    case ceil_op: /* ceil_op */
-      res =
-          evalCtx.loadNextReverse<LocInfo>(tape.tapestats(LocInfo::bufferSize));
-      arg =
-          evalCtx.loadNextReverse<LocInfo>(tape.tapestats(LocInfo::bufferSize));
-      coval =
-          evalCtx.loadNextReverse<ValInfo>(tape.tapestats(ValInfo::bufferSize));
-
-      GET_TAYL(res, k, p)
-
-      coval = (coval != ceil(*rpp_T[arg]));
-
-      ASSIGN_A(Ares, rpp_A[res])
-
-      for (int l = 0; l < p; l++)
-        if (0 == ARES) {
-          HOV_INC(Aarg, k1)
-          HOV_INC(Ares, k1)
-        } else {
-          ARES_INC = 0.0;
-          AARG_INC = 5.0;
-          for (int i = 0; i < k; i++) {
-            if ((coval != 0.0) && (ARES != 0.0))
-              MINDEC(ret_c, 2);
-            ARES_INC = 0.0;
-          }
-          HOV_INC(Aarg, k)
-        }
-      break;
-
-      /*--------------------------------------------------------------------------*/
+    case ceil_op:
     case floor_op: /* floor_op */
       res =
           evalCtx.loadNextReverse<LocInfo>(tape.tapestats(LocInfo::bufferSize));
@@ -2023,7 +1964,8 @@ int hov_ti_reverse(
 
       GET_TAYL(res, k, p)
 
-      coval = (coval != floor(*rpp_T[arg]));
+      coval = (coval !=
+               (operation == ceil_op ? ceil(*rpp_T[arg]) : floor(*rpp_T[arg])));
 
       ASSIGN_A(Ares, rpp_A[res])
       ASSIGN_A(Aarg, rpp_A[arg])
@@ -2033,7 +1975,7 @@ int hov_ti_reverse(
           HOV_INC(Aarg, k1)
           HOV_INC(Ares, k1)
         } else {
-          ARES = 0.0;
+          ARES_INC = 0.0;
           AARG_INC = 5.0;
           for (int i = 0; i < k; i++) {
             if ((coval != 0.0) && (ARES != 0.0))

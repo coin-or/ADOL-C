@@ -138,4 +138,31 @@ BOOST_AUTO_TEST_CASE(AbsOperator_ZOS_PL_Forward) {
                                 test_switching_vec.end());
 }
 
+BOOST_AUTO_TEST_CASE(DivOperator_Indopro_Forward_TemporaryDenominator) {
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
+
+  std::array<double, 2> in{3., 1.};
+  std::array<adouble, 2> indep;
+  double out;
+
+  trace_on(tapeId);
+  indep[0] <<= in[0];
+  indep[1] <<= in[1];
+  adouble dep = indep[0] / (indep[1] + 1.);
+  dep >>= out;
+  trace_off();
+
+  for (auto propagate : {indopro_forward_safe, indopro_forward_tight}) {
+    unsigned *row = nullptr;
+    BOOST_REQUIRE(propagate(tapeId, 1, 2, in.data(), &row) >= 0);
+    BOOST_TEST(row[0] == 2u);
+    if (row[0] == 2) {
+      BOOST_TEST(row[1] == 0u);
+      BOOST_TEST(row[2] == 1u);
+    }
+    delete[] row;
+  }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

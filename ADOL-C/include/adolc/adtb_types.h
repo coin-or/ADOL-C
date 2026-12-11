@@ -673,26 +673,56 @@ ADOLC_API bool operator>(const adouble &a, const double coval);
 ADOLC_API adouble operator!=(const adouble &a, const adouble &b);
 ADOLC_API adouble operator!=(adouble &&a, const adouble &b);
 ADOLC_API adouble operator!=(const adouble &a, adouble &&b);
+ADOLC_API inline adouble operator!=(adouble &&a, adouble &&b) {
+  return std::move(a) != b;
+}
+inline bool operator!=(adouble &&a, double b) { return a != b; }
+inline bool operator!=(double a, adouble &&b) { return b != a; }
 
 ADOLC_API adouble operator==(const adouble &a, const adouble &b);
 ADOLC_API adouble operator==(adouble &&a, const adouble &b);
 ADOLC_API adouble operator==(const adouble &a, adouble &&b);
+ADOLC_API inline adouble operator==(adouble &&a, adouble &&b) {
+  return std::move(a) == b;
+}
+inline bool operator==(adouble &&a, double b) { return a == b; }
+inline bool operator==(double a, adouble &&b) { return b == a; }
 
 ADOLC_API adouble operator<=(const adouble &a, const adouble &b);
 ADOLC_API adouble operator<=(adouble &&a, const adouble &b);
 ADOLC_API adouble operator<=(const adouble &a, adouble &&b);
+ADOLC_API inline adouble operator<=(adouble &&a, adouble &&b) {
+  return std::move(a) <= b;
+}
+inline bool operator<=(adouble &&a, double b) { return a <= b; }
+inline bool operator<=(double a, adouble &&b) { return b >= a; }
 
 ADOLC_API adouble operator>=(const adouble &a, const adouble &b);
 ADOLC_API adouble operator>=(adouble &&a, const adouble &b);
 ADOLC_API adouble operator>=(const adouble &a, adouble &&b);
+ADOLC_API inline adouble operator>=(adouble &&a, adouble &&b) {
+  return std::move(a) >= b;
+}
+inline bool operator>=(adouble &&a, double b) { return a >= b; }
+inline bool operator>=(double a, adouble &&b) { return b <= a; }
 
 ADOLC_API adouble operator<(const adouble &a, const adouble &b);
 ADOLC_API adouble operator<(adouble &&a, const adouble &b);
 ADOLC_API adouble operator<(const adouble &a, adouble &&b);
+ADOLC_API inline adouble operator<(adouble &&a, adouble &&b) {
+  return std::move(a) < b;
+}
+inline bool operator<(adouble &&a, double b) { return a < b; }
+inline bool operator<(double a, adouble &&b) { return b > a; }
 
 ADOLC_API adouble operator>(const adouble &a, const adouble &b);
 ADOLC_API adouble operator>(adouble &&a, const adouble &b);
 ADOLC_API adouble operator>(const adouble &a, adouble &&b);
+ADOLC_API inline adouble operator>(adouble &&a, adouble &&b) {
+  return std::move(a) > b;
+}
+inline bool operator>(adouble &&a, double b) { return a > b; }
+inline bool operator>(double a, adouble &&b) { return b < a; }
 
 #else // ADOLC_ADVANCED_BRANCHING
 
@@ -986,11 +1016,6 @@ ADOLC_API inline adouble ldexp(adouble &&a, const int exp) {
 ADOLC_API inline adouble frexp(const adouble &a, int *exp) {
   double coval = std::frexp(a.value(), exp);
   return adouble(coval);
-}
-ADOLC_API inline adouble frexp(adouble &&a, int *exp) {
-  const double coval = std::frexp(a.value(), exp);
-  a.value(coval);
-  return a;
 }
 
 /*---------------------------------------------------------------*/

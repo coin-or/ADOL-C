@@ -13,6 +13,7 @@ namespace tt = boost::test_tools;
 #include "../const.h"
 
 #include <array>
+#include <limits>
 #include <numeric>
 #include <vector>
 
@@ -3113,10 +3114,10 @@ BOOST_AUTO_TEST_CASE(PowOperator_HOV_Forward_3) {
                                    X[0][1][0],
              tt::tolerance(tol));
 }
-/*
+
 BOOST_AUTO_TEST_CASE(CbrtOperator_HOV_Forward) {
-  // const auto tapeId = createNewTape();
-  // setCurrentTape(tapeId);
+  const auto tapeId = createNewTape();
+  setCurrentTape(tapeId);
   const size_t dim_out = 1;
   const size_t dim_in = 1;
   const size_t degree = 3;
@@ -3189,7 +3190,7 @@ BOOST_AUTO_TEST_CASE(CbrtOperator_HOV_Forward) {
                           std::pow(X[0][0][0], 3)),
              tt::tolerance(tol));
   BOOST_TEST(Y[0][1][2] ==
-                 1.0 / (2.0 * std::cbrt(test_in[0]) * std::cbrt(test_in[0])) *
+                 1.0 / (3.0 * std::cbrt(test_in[0]) * std::cbrt(test_in[0])) *
                          X[0][1][2] +
                      (-2.0 / (9.0 * std::pow(test_in[0], 5.0 / 3.0)) *
                       X[0][1][0] * X[0][1][1]) +
@@ -3197,6 +3198,16 @@ BOOST_AUTO_TEST_CASE(CbrtOperator_HOV_Forward) {
                          (10.0 / (27.0 * std::pow(test_in[0], 8.0 / 3.0)) *
                           std::pow(X[0][1][0], 3)),
              tt::tolerance(tol));
+
+  // At zero the two directions have opposite infinite slopes.
+  test_in[0] = 0.;
+  X[0][1][0] = -1.;
+  BOOST_REQUIRE(hov_forward(tapeId, dim_out, dim_in, degree, num_dirs, test_in,
+                            X, out, Y) >= 0);
+  BOOST_TEST(Y[0][0][0] == std::numeric_limits<double>::infinity());
+  BOOST_TEST(Y[0][1][0] == -std::numeric_limits<double>::infinity());
+  BOOST_TEST(std::isnan(Y[0][0][1]));
+  BOOST_TEST(std::isnan(Y[0][1][1]));
 }
- */
+
 BOOST_AUTO_TEST_SUITE_END()

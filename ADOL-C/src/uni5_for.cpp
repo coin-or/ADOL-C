@@ -31,6 +31,7 @@ and _NTIGHT__
 
 #include <adolc/adalloc.h>
 #include <adolc/adolcerror.h>
+#include <adolc/convolut.h>
 #include <adolc/dvlparms.h>
 #include <adolc/externfcts.h>
 #include <adolc/interfaces.h>
@@ -39,6 +40,7 @@ and _NTIGHT__
 #include <adolc/tape_interface.h>
 #include <adolc/valuetape/infotype.h>
 #include <adolc/valuetape/valuetape.h>
+#include <algorithm>
 #include <math.h>
 #include <mutex>
 #include <shared_mutex>
@@ -3418,7 +3420,7 @@ int hov_forward(
           FOR_0_LE_l_LT_pk TRES_INC = tape.make_nan();
         else {
           /* coval not a whole number */
-          if (coval - floor(coval != 0.0) != 0) {
+          if (coval != floor(coval)) {
             FOR_0_LE_l_LT_p {
               FOR_0_LE_i_LT_k {
                 if (coval - i > 1)
@@ -3432,49 +3434,27 @@ int hov_forward(
           } else {
             if (coval == 1) {
               FOR_0_LE_l_LT_pk TRES_INC = TARG_INC;
-            } else
-            /* coval is an int > 1 */
-            /* the following is not efficient but at least it works */
-            /* it reformulates x^n into x* ... *x n times */
-            {
-              INC_pk_1(Targ) INC_pk_1(Tres)
-
-                  FOR_p_GT_l_GE_0 {
-                FOR_k_GT_i_GE_0 {
-                  *Tres = 0;
-                  DEC_TRES_FO
+            } else {
 #if defined(_HIGHER_ORDER_)
-                  if (i == k - 1) {
-                    zOP = dp_z + k - 1;
-                    for (int j = k - 1; j >= 0; j--) {
-                      (*zOP--) = (*Targ--);
-                    }
-                  }
-                  for (int j = 0; j < i; j++) {
-                    *Tres += dp_z[j] * dp_z[i - j - 1];
-                  }
-                  Tres--;
-#endif /* _HIGHER_ORDER_ */
+              FOR_0_LE_l_LT_p {
+                // At zero, each factor raises the lowest possible degree by
+                // one.
+                if (coval > k) {
+                  zeroset(k, Tres);
+                } else {
+                  // Preserve this direction's coefficients when res == arg.
+                  std::copy_n(Targ, k, dp_z);
+                  conv(k - 1, dp_z, dp_z, Tres + 1);
+                  Tres[0] = 0.0;
+                  for (int n = 3; n <= coval; ++n)
+                    conv(k - 1, Tres, dp_z, Tres + 1);
                 }
+                Targ += k;
+                Tres += k;
               }
-              for (int ii = 3; ii <= coval; ii++) {
-                ASSIGN_T(Tres, TAYLOR_BUFFER[res])
-                ASSIGN_T(Targ, TAYLOR_BUFFER[arg])
-                INC_pk_1(Targ) INC_pk_1(Tres)
-
-                    FOR_p_GT_l_GE_0 {
-                  FOR_k_GT_i_GE_0 {
-                    *Tres = 0;
-                    DEC_TRES_FO
-#if defined(_HIGHER_ORDER_)
-                    TresOP = Tres - i;
-                    for (int j = 0; j < i; j++)
-                      *Tres += TresOP[j] * dp_z[i - j - 1];
-                    Tres--;
-#endif /* _HIGHER_ORDER_ */
-                  }
-                }
-              }
+#else
+              FOR_0_LE_l_LT_pk TRES_INC = 0.0;
+#endif
             }
           }
         }
@@ -3624,35 +3604,41 @@ int hov_forward(
       FOR_0_LE_l_LT_p TRES_FOINC = TARG_INC;
 #else
       FOR_0_LE_l_LT_p {
-        TargOP = Targ;
-        if (dp_T0[arg] == 0.0)
-        /* Note: <=> dp_T0[res] == 0.0 */
-        {
-          r0 = 0.0;
+        const double root = dp_T0[res];
+        if (root == 0.0) {
+          // The slope is infinite from either side of zero.
+          bool singular = false;
           FOR_0_LE_i_LT_k {
-            if (TARG > 0.0) {
-              r0 = tape.make_inf();
-              VEC_INC(Targ, k - i)
-              BREAK_FOR_I
-            } else if (TARG < 0.0) {
-              r0 = tape.make_nan();
-              VEC_INC(Targ, k - i)
-              BREAK_FOR_I
-            } else
-              Targ++;
+            const double xi = TARG_INC;
+            if (singular) {
+              TRES_INC = tape.make_nan();
+            } else if (xi == 0.0) {
+              TRES_INC = 0.0;
+            } else {
+              TRES_INC = tape.make_inf() * xi;
+              singular = true;
+            }
           }
         } else {
-          r0 = 1.0 / (3 * dp_T0[res] * dp_T0[res]);
-        }
-        Targ = TargOP;
-
-        FOR_0_LE_i_LT_k {
-          TRES_FOINC = r0 * TARG_INC;
+          r0 = 1.0 / (3.0 * root * root);
 #if defined(_HIGHER_ORDER_)
-          ADOLCError::fail(ADOLCError::ErrorType::HO_OP_NOT_IMPLEMENTED,
-                           CURRENT_LOCATION,
-                           ADOLCError::FailInfo{.info7 = operation});
-#endif /* _HIGHER_ORDER_ */
+          // Solve y^3 = x one coefficient at a time. dp_z stores y^2.
+          // Read x before writing y since arg and res can share a location.
+          FOR_0_LE_i_LT_k {
+            double xi = Targ[i];
+            double square = 0.0;
+            for (int j = 0; j < i; ++j) {
+              square += Tres[j] * Tres[i - 1 - j];
+              xi -= Tres[j] * dp_z[i - 1 - j];
+            }
+            Tres[i] = r0 * (xi - root * square);
+            dp_z[i] = 2.0 * root * Tres[i] + square;
+          }
+          Targ += k;
+          Tres += k;
+#else
+          TRES_FOINC = r0 * TARG_INC;
+#endif
         }
       }
 #endif
@@ -6015,10 +6001,14 @@ void merge_2_index_domains(size_t res, size_t arg, uint **ind_dom) {
 void combine_2_index_domains(size_t res, size_t arg1, size_t arg2,
                              uint **ind_dom) {
 
-  if (res != arg1)
-    copy_index_domain(res, arg1, ind_dom);
-
-  merge_2_index_domains(res, arg2, ind_dom);
+  if (res == arg2) {
+    merge_2_index_domains(res, arg1, ind_dom);
+  } else {
+    if (res != arg1) {
+      copy_index_domain(res, arg1, ind_dom);
+    }
+    merge_2_index_domains(res, arg2, ind_dom);
+  }
 }
 
 void merge_3_index_domains(size_t res, size_t arg1, size_t arg2,
