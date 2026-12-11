@@ -581,6 +581,7 @@ void ValueTape::end_sweep(TapeEvaluationContext &&evalCtx) {
   evalCtx.releaseTo(recordCtx_);
 }
 
+namespace ADOLC::detail {
 // the following macros are used in readConfigFile()
 #if defined(_WINDOWS) && !__STDC__
 #define stat _stat
@@ -593,7 +594,7 @@ void ValueTape::end_sweep(TapeEvaluationContext &&evalCtx) {
 #endif // S_ISDIR
 
 #define ADOLC_LINE_LENGTH 100
-std::array<std::string, 4> ValueTape::readConfigFile() {
+TapeConfig readConfigFile() {
   FILE *configFile = nullptr;
   char inputLine[ADOLC_LINE_LENGTH + 1];
   char *pos1 = nullptr, *pos2 = nullptr, *pos3 = nullptr, *pos4 = nullptr,
@@ -601,6 +602,12 @@ std::array<std::string, 4> ValueTape::readConfigFile() {
   int base;
   size_t number = 0;
   char *path = nullptr;
+
+  size_t opBufferSize = OBUFSIZE;
+  size_t locBufferSize = LBUFSIZE;
+  size_t valBufferSize = VBUFSIZE;
+  size_t tayBufferSize = TBUFSIZE;
+  size_t initialStoreSize_ = 0;
 
   std::array<std::string, 4> tapeBaseNames;
   tapeBaseNames[0] =
@@ -610,10 +617,6 @@ std::array<std::string, 4> ValueTape::readConfigFile() {
       std::string(TAPE_DIR) + PATHSEPARATOR + ADOLC_OPERATIONS_NAME;
   tapeBaseNames[3] = std::string(TAPE_DIR) + PATHSEPARATOR + ADOLC_TAYLORS_NAME;
 
-  operationBufferSize(OBUFSIZE);
-  locationBufferSize(LBUFSIZE);
-  valueBufferSize(VBUFSIZE);
-  taylorBufferSize(TBUFSIZE);
   if ((configFile = fopen(".adolcrc", "r")) != nullptr) {
     fprintf(DIAG_OUT, "\nFile .adolcrc found! => Try to parse it!\n");
     fprintf(DIAG_OUT, "****************************************\n");
@@ -691,22 +694,21 @@ std::array<std::string, 4> ValueTape::readConfigFile() {
           *pos2 = 0;
           *pos4 = 0;
           if (std::strcmp(pos1 + 1, "OBUFSIZE") == 0) {
-            operationBufferSize(number);
+            opBufferSize = number;
             fprintf(DIAG_OUT, "Found operation buffer size: %zu\n", number);
           } else if (std::strcmp(pos1 + 1, "LBUFSIZE") == 0) {
-            locationBufferSize(number);
+            locBufferSize = number;
             fprintf(DIAG_OUT, "Found location buffer size: %zu\n", number);
           } else if (std::strcmp(pos1 + 1, "VBUFSIZE") == 0) {
-            valueBufferSize(number);
+            valBufferSize = number;
             fprintf(DIAG_OUT, "Found value buffer size: %zu\n", number);
           } else if (std::strcmp(pos1 + 1, "TBUFSIZE") == 0) {
-            taylorBufferSize(number);
+            tayBufferSize = number;
             fprintf(DIAG_OUT, "Found taylor buffer size: %zu\n", number);
           } else if (std::strcmp(pos1 + 1, "INITLIVE") == 0) {
-            initialStoreSize(number);
+            initialStoreSize_ = number;
             fprintf(DIAG_OUT, "Found initial live variable store size : %zu\n",
                     number);
-            checkInitialStoreSize();
           } else {
             fprintf(DIAG_OUT, "ADOL-C warning: Unable to parse "
                               "parameter name in .adolcrc!\n");
@@ -718,5 +720,7 @@ std::array<std::string, 4> ValueTape::readConfigFile() {
     if (configFile != nullptr)
       fclose(configFile);
   }
-  return tapeBaseNames;
+  return TapeConfig{opBufferSize,  locBufferSize,     valBufferSize,
+                    tayBufferSize, initialStoreSize_, tapeBaseNames};
 }
+}; // namespace ADOLC::detail

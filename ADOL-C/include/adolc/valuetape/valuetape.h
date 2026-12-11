@@ -56,6 +56,46 @@ using EvalOpInfoT = OpInfo<TapeEvaluationContext, ErrorType>;
 using EvalLocInfoT = LocInfo<TapeEvaluationContext, ErrorType>;
 using EvalValInfoT = ValInfo<TapeEvaluationContext, ErrorType>;
 
+namespace ADOLC::detail {
+class TapeConfig {
+  using TapeBaseNames = std::array<std::string, 4>;
+  size_t operationBufferSize_{OBUFSIZE};
+  size_t locationBufferSize_{LBUFSIZE};
+  size_t valueBufferSize_{VBUFSIZE};
+  size_t taylorBufferSize_{TBUFSIZE};
+  size_t initialStoreSize_{0};
+  TapeBaseNames tapeBaseNames_{};
+  bool init{0};
+
+public:
+  TapeConfig() = default;
+  TapeConfig(size_t opBufferSize, size_t locBufferSize, size_t valBufferSize,
+             size_t tayBufferSize, size_t initialStoreSize,
+             TapeBaseNames &tapeBaseNames)
+      : operationBufferSize_(opBufferSize), locationBufferSize_(locBufferSize),
+        valueBufferSize_(valBufferSize), taylorBufferSize_(tayBufferSize),
+        initialStoreSize_(initialStoreSize), tapeBaseNames_(tapeBaseNames) {};
+
+  bool getInit() const { return init; }
+  size_t getOperationBufferSize() const { return operationBufferSize_; }
+  size_t getLocationBufferSize() const { return locationBufferSize_; }
+  size_t getValueBufferSize() const { return valueBufferSize_; }
+  size_t getTaylorBufferSize() const { return taylorBufferSize_; }
+  size_t getInitialStoreSize() const { return initialStoreSize_; }
+  TapeBaseNames getTapeBaseNames() const { return tapeBaseNames_; }
+};
+
+TapeConfig readConfigFile();
+
+static TapeConfig getConfig() {
+  static TapeConfig config;
+  if (!config.getInit()) {
+    config = readConfigFile();
+  }
+  return config;
+}
+}; // namespace ADOLC::detail
+
 /**
  * @brief Owns one recorded function and the state required to evaluate it.
  *
@@ -128,7 +168,15 @@ public:
 
   // a tape always need a tapeId,
   ValueTape() = delete;
-  explicit ValueTape(short tapeId) : tapeInfos_(tapeId, readConfigFile()) {}
+  explicit ValueTape(short tapeId)
+      : tapeInfos_(tapeId, ADOLC::detail::getConfig().getTapeBaseNames()) {
+    operationBufferSize(ADOLC::detail::getConfig().getOperationBufferSize());
+    locationBufferSize(ADOLC::detail::getConfig().getLocationBufferSize());
+    valueBufferSize(ADOLC::detail::getConfig().getValueBufferSize());
+    taylorBufferSize(ADOLC::detail::getConfig().getTaylorBufferSize());
+    initialStoreSize(ADOLC::detail::getConfig().getInitialStoreSize());
+    checkInitialStoreSize();
+  }
 
   // copying ValueTape is not allowed!
   ValueTape(const ValueTape &other) = delete;
@@ -477,7 +525,7 @@ public:
     globalTapeVars_.taylorBufferSize = size;
   }
 
-  size_t initalStoreSize() const { return globalTapeVars_.initialStoreSize; }
+  size_t initialStoreSize() const { return globalTapeVars_.initialStoreSize; }
   void initialStoreSize(size_t size) {
     globalTapeVars_.initialStoreSize = size;
   }
@@ -590,10 +638,6 @@ public:
   ext_diff_fct_v2 *ext_diff_v2_getElement(size_t index) {
     return ext2_buffer_.getElement(index);
   }
-
-  // ------------------------------------------- Combined
-  /* tries to read a local config file containing, e.g., buffer sizes */
-  std::array<std::string, 4> readConfigFile();
 
   /// @brief Initialize Taylor-stack recording for the current tape.
   void taylor_begin(int degreeSave);
