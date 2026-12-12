@@ -73,10 +73,10 @@ struct HigherOrderReverseResult {
 
 BOOST_AUTO_TEST_CASE(RecursiveRecordingIsRejectedAndNestedTapeIsRestored) {
   const short outerTapeId = createNewTape();
-  auto outerTape = findTapePtr_(outerTapeId);
+  auto outerTape = findTapePtr(outerTapeId);
 
   const short innerTapeId = createNewTape();
-  auto innerTape = findTapePtr_(innerTapeId);
+  auto innerTape = findTapePtr(innerTapeId);
 
   setCurrentTape(nullptr);
   outerTape->beginRecording();
@@ -93,6 +93,31 @@ BOOST_AUTO_TEST_CASE(RecursiveRecordingIsRejectedAndNestedTapeIsRestored) {
   BOOST_CHECK_EQUAL(currentTapePtr(), outerTape);
   outerTape->endRecording();
   BOOST_CHECK_EQUAL(currentTapePtr(), nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(EraseTapeProtectsCurrentAndSavedTapes) {
+  auto *previous = currentTapePtr();
+  const short tapeId = createNewTape();
+  const short outerTapeId = createNewTape();
+  const short innerTapeId = createNewTape();
+
+  setCurrentTape(tapeId);
+  BOOST_CHECK_THROW(eraseTape(tapeId), ADOLCError::ADOLCError);
+  trace_on(outerTapeId);
+  trace_on(innerTapeId);
+  BOOST_CHECK_THROW(eraseTape(tapeId), ADOLCError::ADOLCError);
+  BOOST_CHECK_THROW(eraseTape(outerTapeId), ADOLCError::ADOLCError);
+  trace_off();
+  BOOST_CHECK_EQUAL(currentTape().tapeId(), outerTapeId);
+  trace_off();
+  BOOST_CHECK_EQUAL(currentTape().tapeId(), tapeId);
+
+  setCurrentTape(previous);
+  BOOST_CHECK_EQUAL(eraseTape(tapeId), 1u);
+  BOOST_CHECK_EQUAL(eraseTape(tapeId), 0u);
+  BOOST_CHECK_THROW(findTape(tapeId), ADOLCError::ADOLCError);
+  BOOST_CHECK_EQUAL(eraseTape(outerTapeId), 1u);
+  BOOST_CHECK_EQUAL(eraseTape(innerTapeId), 1u);
 }
 
 BOOST_AUTO_TEST_CASE(ParallelRecordingOfTheSameTapeIsExclusive) {

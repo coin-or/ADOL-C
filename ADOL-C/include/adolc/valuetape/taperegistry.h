@@ -3,6 +3,7 @@
 
 #include <adolc/adolcexport.h>
 #include <cassert>
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -24,9 +25,9 @@ struct RecordingFrame {
 /**
  * @brief Returns the process-wide vector that owns all ValueTape instances.
  *
- * Tape creation and lookup synchronize access to this registry internally.
- * Pointers to contained tapes remain stable because the vector stores owning
- * pointers and tapes are not removed.
+ * Creation, lookup and erasure synchronize access to the registry internally.
+ * Direct access to this vector bypasses that synchronization. Pointers to a
+ * tape remain valid until that tape is erased.
  *
  * @return Reference to the process-wide vector ValueTape pointers.
  */
@@ -47,14 +48,6 @@ inline std::vector<RecordingFrame> &currentTapeStack() {
   thread_local std::vector<RecordingFrame> cTStack{RecordingFrame{}};
   return cTStack;
 }
-/**
- * @brief Attempts to find a ValueTape pointer by tapeId without triggering an
- * error.
- *
- * @param tapeId The ID of the tape to search for.
- * @return Pointer to the matching ValueTape if found, or nullptr otherwise.
- */
-ADOLC_API ValueTape *findTapePtr_(short tapeId);
 
 /**
  * @brief Returns a pointer to a ValueTape by tape ID, or throws an error if not
@@ -64,7 +57,7 @@ ADOLC_API ValueTape *findTapePtr_(short tapeId);
  * If no matching tape is found, an ADOLCError is thrown.
  *
  * @param tapeId The ID of the tape to locate.
- * @return Pointer to the corresponding ValueTape.
+ * @return A borrowed pointer valid until eraseTape() removes this tape.
  *
  * @throws ADOLCError::ErrorType::NO_TAPE_ID if the specified tape does not
  * exist.
@@ -79,7 +72,7 @@ ADOLC_API ValueTape *findTapePtr(short tapeId);
  * pointer.
  *
  * @param tapeId The ID of the tape to retrieve.
- * @return Reference to the corresponding ValueTape.
+ * @return A borrowed reference valid until eraseTape() removes this tape.
  *
  * @throws ADOLCError::ErrorType::NO_TAPE_ID if the specified tape does not
  * exist.
@@ -144,5 +137,22 @@ ADOLC_API void setCurrentTape(short tapeId);
  * @return The ID of the new created tape.
  */
 ADOLC_API short createNewTape();
+
+/**
+ * @brief Remove a tape from the process-wide registry.
+ *
+ * Erasing a tape invalidates all pointers and references to it. Its ID is
+ * never reused. Other tapes remain valid.
+ *
+ * @pre Destroy all active variables belonging to the tape before erasing it.
+ * @pre The caller must synchronize with other threads so that none is using
+ * the tape, has it selected or saved in a recording frame, or will use a
+ * previously obtained pointer or reference after erasure.
+ *
+ * @return 1 if the tape was erased, or 0 if the ID was absent.
+ * @throws ADOLCError::ErrorType::TAPING_TAPE_STILL_IN_USE if the tape is
+ * current or appears in any recording frame of the calling thread.
+ */
+ADOLC_API size_t eraseTape(short tapeId);
 
 #endif // ADOLC_TAPE_REGISTRY_H
