@@ -2,8 +2,9 @@
 
 #include <adolc/adolc.h>
 #include <adolc/tape_interface.h>
-#include <cassert>
+#include <iostream>
 #include <span>
+#include <stdexcept>
 
 namespace {
 
@@ -41,8 +42,6 @@ void adolc_tb_free_on_tape(const short tape_id, const tape_loc v) {
   if (v.loc == ADOLC_TB_INVALID_LOC) {
     return;
   }
-  assert(findTapePtr_(tape_id) != nullptr &&
-         "adolc_tb_free_on_tape: tape_id does not exist");
   setCurrentTape(tape_id);
   tape_location<adouble> owning_loc(v.loc, tape_location<adouble>::OWNING);
 }
@@ -337,9 +336,7 @@ int adolc_trace_on(const short tag, const int keep) {
 }
 void adolc_trace_off(const int flag) { trace_off(flag); }
 void adolc_ensure_tape(const short tape_id) {
-  while (findTapePtr_(tape_id) == nullptr) {
-    createNewTape();
-  }
+  throw std::runtime_error("Not Implemented!");
 }
 
 void adolc_tb_independent(const tape_loc v, const double x) {

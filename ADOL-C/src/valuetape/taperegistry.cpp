@@ -1,8 +1,10 @@
+#include <adolc/adolcerror.h>
 #include <adolc/adolcexport.h>
 #include <adolc/tape_interface.h>
 #include <adolc/valuetape/taperegistry.h>
 #include <adolc/valuetape/valuetape.h>
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -16,6 +18,13 @@ struct TapeRegistry {
   std::shared_mutex mutex;
   std::vector<std::unique_ptr<ValueTape>> tapes;
   int nextTapeId{0};
+
+  // The caller holds the registry lock for the lifetime of the iterator.
+  auto find(short tapeId) {
+    return std::find_if(tapes.begin(), tapes.end(), [tapeId](const auto &tape) {
+      return tape->tapeId() == tapeId;
+    });
+  }
 };
 
 TapeRegistry &registry() {
@@ -29,20 +38,14 @@ ADOLC_API std::vector<std::unique_ptr<ValueTape>> &tapeBuffer() {
   return registry().tapes;
 }
 
-ADOLC_API ValueTape *findTapePtr_(short tapeId) {
-  std::shared_lock lock(registry().mutex);
-  auto tape_iter =
-      std::find_if(tapeBuffer().begin(), tapeBuffer().end(),
-                   [&tapeId](auto &&tape) { return tape->tapeId() == tapeId; });
-  return (tape_iter != tapeBuffer().end()) ? tape_iter->get() : nullptr;
-}
-
 ADOLC_API ValueTape *findTapePtr(short tapeId) {
-  ValueTape *tape = findTapePtr_(tapeId);
-  if (!tape)
+  auto &reg = registry();
+  std::shared_lock lock(reg.mutex);
+  const auto tapeIter = reg.find(tapeId);
+  if (tapeIter == reg.tapes.end())
     ADOLCError::fail(ADOLCError::ErrorType::NO_TAPE_ID, CURRENT_LOCATION,
                      ADOLCError::FailInfo{.info1 = tapeId});
-  return tape;
+  return tapeIter->get();
 }
 
 ADOLC_API ValueTape &findTape(short tapeId) { return *findTapePtr(tapeId); }
@@ -52,18 +55,16 @@ ADOLC_API void setCurrentTape(short tapeId) {
 }
 
 ADOLC_API short createNewTape() {
-  std::unique_lock lock(registry().mutex);
-  if (registry().nextTapeId > std::numeric_limits<short>::max())
+  auto &reg = registry();
+  std::unique_lock lock(reg.mutex);
+  if (reg.nextTapeId > std::numeric_limits<short>::max())
     throw std::overflow_error("No unused tape IDs remain");
 
-  const short tapeId = static_cast<short>(registry().nextTapeId);
-  auto tape = std::make_unique<ValueTape>(tapeId);
-  ValueTape *const tapePtr = tape.get();
-  tapeBuffer().emplace_back(std::move(tape));
-  ++registry().nextTapeId;
-
+  const short tapeId = static_cast<short>(reg.nextTapeId);
+  reg.tapes.emplace_back(std::make_unique<ValueTape>(tapeId));
+  ++reg.nextTapeId;
   if (currentTapePtr() == nullptr)
-    setCurrentTape(tapePtr);
+    setCurrentTape(reg.tapes.back().get());
   return tapeId;
 }
 
@@ -73,4 +74,25 @@ ADOLC_API void cachedTraceTags(std::vector<short> &result) {
   result.reserve(tapeBuffer().size());
   for (const auto &tape : tapeBuffer())
     result.push_back(tape->tapeId());
+}
+
+ADOLC_API size_t eraseTape(short tapeId) {
+  auto &reg = registry();
+  std::unique_lock lock(reg.mutex);
+  const auto tapeIter = reg.find(tapeId);
+  if (tapeIter == reg.tapes.end())
+    return 0;
+
+  const ValueTape *tapePtr = tapeIter->get();
+  const auto &stack = currentTapeStack();
+  if (currentTapePtr() == tapePtr ||
+      std::any_of(stack.begin(), stack.end(),
+                  [tapePtr](const RecordingFrame &frame) {
+                    return frame.prev == tapePtr || frame.current == tapePtr;
+                  }))
+    ADOLCError::fail(ADOLCError::ErrorType::TAPING_TAPE_STILL_IN_USE,
+                     CURRENT_LOCATION, ADOLCError::FailInfo{.info1 = tapeId});
+
+  reg.tapes.erase(tapeIter);
+  return 1;
 }
