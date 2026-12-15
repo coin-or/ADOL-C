@@ -20,6 +20,7 @@
 #include <adolc/drivers/absnormalform.h>
 #include <adolc/interfaces.h>
 #include <adolc/internal/common.h>
+#include <functional>
 #include <span>
 
 namespace ADOLC {
@@ -64,6 +65,7 @@ ADOLC_API int abs_normal<UpdateConsts::False>(short tapeId,
                                               AbsNormalForm &anf);
 
 } // namespace ADOLC
+
 BEGIN_C_DECLS
 
 /****************************************************************************/
@@ -185,6 +187,56 @@ ADOLC_API inline int abs_normal(short tag, int m, int n, int swchk,
   return abs_normal(tag, m, n, swchk, x.data(), y.data(), z.data(), Y.data(),
                     J.data(), Z.data(), L.data());
 };
+
+namespace ADOLC {
+
+// ---------------------------------------------------------
+// ABS_NORMAL_REDUCED
+// ---------------------------------------------------------
+
+/**
+ * @brief Compute a reduced dense abs-normal form at @p x.
+ *
+ * The selector is called as `selectKeptSwitches(x, y, z)`, where @p x is the
+ * base point, @p y contains the dependent values and @p z the recorded
+ * switching variables. It returns a mask of length `s_full`; entries that are
+ * `true` are abs-linearized, entries that are `false` are linearized using
+ * their current sign.
+ *
+ * @param tapeId tape identifier
+ * @param x base point
+ * @param anf reduced abs-normal form to fill
+ * @param selectKeptSwitches callback selecting the abs-linearized switches
+ * @return 0 on success
+ * @throws ADOLCError with `SWITCHES_MISMATCH` if the reduced form shape or the
+ *         returned mask length does not match the tape
+ */
+template <UpdateConsts uc = UpdateConsts::True>
+ADOLC_API int
+abs_normal_reduced(short tapeId, std::span<const double> x,
+                   ReducedAbsNormalForm &anf,
+                   std::function<std::vector<bool>(std::span<const double> x,
+                                                   std::span<const double> y,
+                                                   std::span<const double> z)>
+                       selectKeptSwitches);
+
+template <>
+ADOLC_API int abs_normal_reduced<UpdateConsts::True>(
+    short tapeId, std::span<const double> x, ReducedAbsNormalForm &anf,
+    std::function<std::vector<bool>(std::span<const double> x,
+                                    std::span<const double> y,
+                                    std::span<const double> z)>
+        selectKeptSwitches);
+
+template <>
+ADOLC_API int abs_normal_reduced<UpdateConsts::False>(
+    short tapeId, std::span<const double> x, ReducedAbsNormalForm &anf,
+    std::function<std::vector<bool>(std::span<const double> x,
+                                    std::span<const double> y,
+                                    std::span<const double> z)>
+        selectKeptSwitches);
+
+} // namespace ADOLC
 
 /****************************************************************************/
 

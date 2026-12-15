@@ -254,6 +254,52 @@ be used to manually adjust the internal storage with ordinary
 \texttt{updateCy()} and \texttt{updateCz()} allow for manual recomputation
 of the constant terms $b$ and $c$ from the current data.
 
+\subsubsection{Reduced Abs-Normal Form}
+
+For applications that only want to use abs-linearization for a subset of the
+switching variables, the header \texttt{adolc/drivers/absnormalform.h} also provides the
+container \texttt{ADOLC::ReducedAbsNormalForm}. It extends
+\texttt{AbsNormalForm} by the total switching count \texttt{s\_full} recorded
+on the tape and by the vector \texttt{z\_full}:
+\begin{tabbing}
+\hspace{0.4in}\={\sf short int tapeId;} \hspace{3.3in}\= \kill    % define tab position
+\>{\sf struct ReducedDenseShape : DenseShape \{} \\
+\>{\sf \quad size\_t s\_full;} \\
+\>{\sf \};} \\
+\>{\sf struct ReducedAbsNormalForm : AbsNormalForm \{} \\
+\>{\sf \quad ReducedDenseShape shape;} \\
+\>{\sf \quad std::vector$<$double$>$ z\_full;} \\
+\>{\sf \};}
+\end{tabbing}
+
+The set of kept switching variables is supplied by the user through a selector
+callback. It receives the evaluation point $x$, the dependent values $y$, and
+the switching variables $z$, and returns a mask of length \texttt{s\_full}:
+\begin{tabbing}
+\hspace{0.4in}\={\sf std::function$<$std::vector$<$bool$>$} \hspace{0.6in}\= \kill    % define tab position
+\>{\sf std::function$<$std::vector$<$bool$>$} \\
+\>{\sf \quad(std::span$<$const double$>$ x,} \\
+\>{\sf \quad std::span$<$const double$>$ y,} \\
+\>{\sf \quad std::span$<$const double$>$ z)$>$ selectKeptSwitches;}
+\end{tabbing}
+Entries set to \texttt{true} are abs-linearized, while entries set to
+\texttt{false} are linearized using their current sign. If all entries are
+\texttt{true}, the usual abs-linearization is recovered. The reduced
+form is then computed by
+\begin{tabbing}
+\hspace{0.4in}\={\sf short int tapeId;} \hspace{3.3in}\= \kill    % define tab position
+\>{\sf ReducedAbsNormalForm anf = ReducedAbsNormalForm::fromTape(tapeId);} \\
+\>{\sf int abs\_normal\_reduced$<$UpdateConsts uc = UpdateConsts::True$>$} \\
+\>{\sf \quad(tapeId, x, anf, selectKeptSwitches);}
+\end{tabbing}
+The container stores the reduced blocks \texttt{Y}, \texttt{J}, \texttt{Z},
+\texttt{L} together with \texttt{y}, \texttt{z}, \texttt{cy}, and
+\texttt{cz}. Here \texttt{z} has length \texttt{s} and contains only the kept
+switching variables, whereas \texttt{z\_full} has length \texttt{s\_full} and
+contains all recorded switching variables. The mask length must equal
+\texttt{s\_full}; otherwise the driver raises an error of type
+\texttt{SWITCHES\_MISMATCH}.
+
 \subsubsection{Legacy Interface}
 
 For existing C, Fortran, or other low-level bindings, ADOL-C also provides a

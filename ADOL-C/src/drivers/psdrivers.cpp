@@ -165,7 +165,6 @@ namespace ADOLC {
 template <>
 int abs_normal<UpdateConsts::True>(short tapeId, std::span<const double> x,
                                    AbsNormalForm &anf) {
-
   int rc = ::abs_normal(
       tapeId, static_cast<int>(anf.dims().m), static_cast<int>(anf.dims().n),
       static_cast<int>(anf.dims().s), x.data(), anf.y.data(), anf.z.data(),
@@ -178,11 +177,121 @@ int abs_normal<UpdateConsts::True>(short tapeId, std::span<const double> x,
 template <>
 int abs_normal<UpdateConsts::False>(short tapeId, std::span<const double> x,
                                     AbsNormalForm &anf) {
-
   int rc = ::abs_normal(
       tapeId, static_cast<int>(anf.dims().m), static_cast<int>(anf.dims().n),
       static_cast<int>(anf.dims().s), x.data(), anf.y.data(), anf.z.data(),
       anf.Y.data(), anf.J.data(), anf.Z.data(), anf.L.data());
   return rc;
+}
+
+/**
+ * @brief Internal helper that fills a reduced dense abs-normal form.
+ *
+ * Evaluates the tape at @p x to obtain the dependent values and all switching
+ * variables, calls @p selectKeptSwitches to obtain the mask of abs-linearized
+ * switches, validates the mask against the tape, and recovers the reduced
+ * blocks and values. The caller is responsible for the optional update of
+ * `cy` and `cz`.
+ */
+int _abs_normal_reduced(
+    short tapeId, std::span<const double> x, ReducedAbsNormalForm &anf,
+    std::function<std::vector<bool>(std::span<const double> x,
+                                    std::span<const double> y,
+                                    std::span<const double> z)>
+        selectKeptSwitches) {
+
+  const auto shapes = anf.dims();
+  const size_t s = get_num_switches(tapeId);
+  if (s != shapes.s_full)
+    ADOLCError::fail(
+        ADOLCError::ErrorType::SWITCHES_MISMATCH, CURRENT_LOCATION,
+        ADOLCError::FailInfo{.info1 = tapeId,
+                             .info3 = static_cast<int>(shapes.s_full),
+                             .info6 = s});
+
+  zos_pl_forward(tapeId, static_cast<int>(shapes.m), static_cast<int>(shapes.n),
+                 1, x.data(), anf.y.data(), anf.z_full.data());
+
+  std::vector<bool> isKeptSwitch = selectKeptSwitches(x, anf.y, anf.z_full);
+  if (isKeptSwitch.size() != s)
+    ADOLCError::fail(
+        ADOLCError::ErrorType::SWITCHES_MISMATCH, CURRENT_LOCATION,
+        ADOLCError::FailInfo{.info1 = tapeId,
+                             .info3 = static_cast<int>(isKeptSwitch.size()),
+                             .info6 = s});
+  size_t numKeptSwitches =
+      std::count(isKeptSwitch.begin(), isKeptSwitch.end(), true);
+
+  anf.resize(shapes.m, shapes.n, numKeptSwitches, s);
+
+  {
+    size_t activeIdx = 0;
+    for (size_t i = 0; i < s; ++i) {
+      if (isKeptSwitch[i]) {
+        anf.z[activeIdx++] = anf.z_full[i];
+      }
+    }
+  }
+
+  std::vector<double> lagrange_mem((shapes.m + numKeptSwitches) * (shapes.m),
+                                   0.0);
+  std::vector<double *> lagrange(shapes.m + numKeptSwitches);
+
+  std::vector<double> lagrangeSwitch_mem(
+      (shapes.m + numKeptSwitches) * (numKeptSwitches), 0.0);
+  std::vector<double *> lagrangeSwitch(shapes.m + numKeptSwitches);
+
+  std::vector<double *> results(shapes.m + numKeptSwitches);
+  std::vector<double *> resultsSwitch(shapes.m + numKeptSwitches);
+
+  for (size_t depRow = 0; depRow < static_cast<size_t>(shapes.m); depRow++) {
+    lagrange[depRow] = lagrange_mem.data() + depRow * shapes.m;
+    lagrange[depRow][depRow] = 1.0;
+    lagrangeSwitch[depRow] =
+        lagrangeSwitch_mem.data() + depRow * numKeptSwitches;
+    results[depRow] = anf.Y[depRow];
+    resultsSwitch[depRow] = anf.J[depRow];
+  }
+
+  for (size_t switchRow = 0; switchRow < numKeptSwitches; switchRow++) {
+    lagrange[shapes.m + switchRow] =
+        lagrange_mem.data() + (shapes.m + switchRow) * shapes.m;
+    lagrangeSwitch[shapes.m + switchRow] =
+        lagrangeSwitch_mem.data() + (shapes.m + switchRow) * numKeptSwitches;
+    lagrangeSwitch[shapes.m + switchRow][switchRow] = 1.0;
+    results[shapes.m + switchRow] = anf.Z[switchRow];
+    resultsSwitch[shapes.m + switchRow] = anf.L[switchRow];
+  }
+
+  fov_pl_reverse_reduced(
+      tapeId, static_cast<int>(shapes.m), static_cast<int>(shapes.n),
+      static_cast<int>(s), static_cast<int>(shapes.m + numKeptSwitches),
+      lagrange.data(), lagrangeSwitch.data(), results.data(),
+      resultsSwitch.data(), static_cast<int>(numKeptSwitches), isKeptSwitch);
+
+  return 0;
+}
+
+template <>
+int abs_normal_reduced<UpdateConsts::True>(
+    short tapeId, std::span<const double> x, ReducedAbsNormalForm &anf,
+    std::function<std::vector<bool>(std::span<const double> x,
+                                    std::span<const double> y,
+                                    std::span<const double> z)>
+        selectKeptSwitches) {
+  int rc = _abs_normal_reduced(tapeId, x, anf, selectKeptSwitches);
+  anf.updateCy();
+  anf.updateCz();
+  return rc;
+}
+
+template <>
+int abs_normal_reduced<UpdateConsts::False>(
+    short tapeId, std::span<const double> x, ReducedAbsNormalForm &anf,
+    std::function<std::vector<bool>(std::span<const double> x,
+                                    std::span<const double> y,
+                                    std::span<const double> z)>
+        selectKeptSwitches) {
+  return _abs_normal_reduced(tapeId, x, anf, selectKeptSwitches);
 }
 } // namespace ADOLC

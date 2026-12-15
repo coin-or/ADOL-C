@@ -174,6 +174,49 @@ constexpr std::array<std::array<double, 5>, 6> kNestedExpectedRows = {
      {0.0, -1.0, 2.0, -1.0, 0.0},
      {1.0, -2.0, 4.0, 0.0, -1.0}}};
 
+void checkReducedMatchesFull(const ADOLC::ReducedAbsNormalForm &reduced,
+                             const ADOLC::AbsNormalForm &full,
+                             const std::vector<size_t> &kept) {
+  const auto rd = reduced.dims();
+  const auto fd = full.dims();
+  BOOST_TEST(rd.m == fd.m);
+  BOOST_TEST(rd.n == fd.n);
+  BOOST_TEST(rd.s == kept.size());
+  BOOST_TEST(rd.s_full == fd.s);
+
+  checkCloseContainer(reduced.y, full.y, "y");
+  checkCloseContainer(reduced.cy, full.cy, "cy");
+  checkCloseContainer(reduced.z_full, full.z, "z_full");
+
+  std::vector<double> z(kept.size());
+  std::vector<double> cz(kept.size());
+  for (size_t i = 0; i < kept.size(); ++i) {
+    z[i] = full.z[kept[i]];
+    cz[i] = full.cz[kept[i]];
+  }
+  checkCloseContainer(reduced.z, z, "z");
+  checkCloseContainer(reduced.cz, cz, "cz");
+
+  for (size_t row = 0; row < rd.m; ++row)
+    for (size_t col = 0; col < rd.n; ++col)
+      BOOST_TEST(reduced.Y[row][col] == full.Y[row][col], tt::tolerance(tol));
+
+  for (size_t row = 0; row < rd.m; ++row)
+    for (size_t col = 0; col < rd.s; ++col)
+      BOOST_TEST(reduced.J[row][col] == full.J[row][kept[col]],
+                 tt::tolerance(tol));
+
+  for (size_t row = 0; row < rd.s; ++row)
+    for (size_t col = 0; col < rd.n; ++col)
+      BOOST_TEST(reduced.Z[row][col] == full.Z[kept[row]][col],
+                 tt::tolerance(tol));
+
+  for (size_t row = 0; row < rd.s; ++row)
+    for (size_t col = 0; col < rd.s; ++col)
+      BOOST_TEST(reduced.L[row][col] == full.L[kept[row]][kept[col]],
+                 tt::tolerance(tol));
+}
+
 } // namespace
 
 BOOST_AUTO_TEST_CASE(AbsNormalForm) {
@@ -439,6 +482,220 @@ BOOST_AUTO_TEST_CASE(AbsNormalForm_Struct_ClearAndResize) {
   BOOST_TEST(anf.z.empty());
   BOOST_TEST(anf.cy.empty());
   BOOST_TEST(anf.cz.empty());
+}
+
+BOOST_AUTO_TEST_CASE(ReducedAbsNormalForm_NestedAbs) {
+  NestedAbsProblem problem{};
+  taping(problem);
+
+  auto anf = ADOLC::ReducedAbsNormalForm::fromTape(problem.tapeId);
+
+  std::vector<double> x_vec(problem.x.begin(), problem.x.end());
+
+  auto callback = [](std::span<const double> x, std::span<const double> y,
+                     std::span<const double> z) -> std::vector<bool> {
+    std::vector<bool> active(z.size(), false);
+    if (!active.empty()) {
+      active[0] = true;
+    }
+    return active;
+  };
+
+  const int rc =
+      ADOLC::abs_normal_reduced(problem.tapeId, x_vec, anf, callback);
+
+  BOOST_TEST(rc == 0);
+  BOOST_TEST(anf.dims().m == problem.dimOut);
+  BOOST_TEST(anf.dims().n == problem.dimIn);
+  BOOST_TEST(anf.dims().s == 1);
+  BOOST_TEST(anf.dims().s_full == problem.numSwitches);
+
+  BOOST_TEST(anf.cy.size() == problem.dimOut);
+  BOOST_TEST(anf.cz.size() == 1);
+
+  checkCloseMatrix(anf.Z.data(),
+                   std::array<std::array<double, 2>, 1>{{{1.0, 0.0}}}, "Z");
+
+  checkCloseMatrix(anf.L.data(), std::array<std::array<double, 1>, 1>{{{0.0}}},
+                   "L");
+
+  checkCloseMatrix(anf.Y.data(),
+                   std::array<std::array<double, 2>, 1>{{{0.0, 0.0}}}, "Y");
+
+  checkCloseMatrix(anf.J.data(), std::array<std::array<double, 1>, 1>{{{2.0}}},
+                   "J");
+}
+
+BOOST_AUTO_TEST_CASE(ReducedAbsNormalForm_CallbackArguments) {
+  NestedAbsProblem problem{};
+  taping(problem);
+
+  auto anf = ADOLC::ReducedAbsNormalForm::fromTape(problem.tapeId);
+  std::vector<double> x_vec(problem.x.begin(), problem.x.end());
+  const std::array<double, 3> expectedZ{-1.3, -20.0, -18.7};
+  bool called = false;
+
+  auto callback = [&](std::span<const double> x, std::span<const double> y,
+                      std::span<const double> z) -> std::vector<bool> {
+    called = true;
+    checkCloseContainer(x, problem.x, "callback_x");
+    checkCloseContainer(y, std::array<double, 1>{problem.y[0]}, "callback_y");
+    checkCloseContainer(z, expectedZ, "callback_z");
+    return std::vector<bool>{true, false, true};
+  };
+
+  const int rc =
+      ADOLC::abs_normal_reduced(problem.tapeId, x_vec, anf, callback);
+
+  BOOST_TEST(rc == 0);
+  BOOST_TEST(called);
+  BOOST_TEST(anf.dims().s == 2);
+  BOOST_TEST(anf.dims().s_full == problem.numSwitches);
+  checkCloseContainer(anf.z, std::array<double, 2>{-1.3, -18.7}, "z");
+  checkCloseContainer(anf.z_full, expectedZ, "z_full");
+  checkCloseContainer(anf.y, std::array<double, 1>{2.6}, "y");
+}
+
+BOOST_AUTO_TEST_CASE(ReducedAbsNormalForm_MasksKeepExpectedSwitches) {
+  NestedAbsProblem problem{};
+  taping(problem);
+
+  auto full = ADOLC::AbsNormalForm::fromTape(problem.tapeId);
+  BOOST_TEST(ADOLC::abs_normal(problem.tapeId, problem.x, full) == 0);
+  std::vector<double> x_vec(problem.x.begin(), problem.x.end());
+
+  const size_t s = problem.numSwitches;
+  const unsigned numMasks = 1u << static_cast<unsigned>(s);
+  for (unsigned bits = 0; bits < numMasks; ++bits) {
+    std::vector<bool> mask(s, false);
+    std::vector<size_t> kept;
+    for (size_t i = 0; i < s; ++i) {
+      if (bits & (1u << static_cast<unsigned>(i))) {
+        mask[i] = true;
+        kept.push_back(i);
+      }
+    }
+
+    auto reduced = ADOLC::ReducedAbsNormalForm::fromTape(problem.tapeId);
+    auto callback = [&mask](std::span<const double>, std::span<const double>,
+                            std::span<const double>) { return mask; };
+    BOOST_TEST(ADOLC::abs_normal_reduced(problem.tapeId, x_vec, reduced,
+                                         callback) == 0);
+
+    BOOST_TEST(reduced.dims().m == full.dims().m);
+    BOOST_TEST(reduced.dims().n == full.dims().n);
+    BOOST_TEST(reduced.dims().s == kept.size());
+    BOOST_TEST(reduced.dims().s_full == full.dims().s);
+
+    checkCloseContainer(reduced.y, full.y, "y");
+    checkCloseContainer(reduced.z_full, full.z, "z_full");
+
+    std::vector<double> expectedZ(kept.size());
+    for (size_t i = 0; i < kept.size(); ++i)
+      expectedZ[i] = full.z[kept[i]];
+    checkCloseContainer(reduced.z, expectedZ, "z");
+
+    // The reduced form is exact only when all switches are kept.
+    if (kept.size() == s)
+      checkReducedMatchesFull(reduced, full, kept);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(ReducedAbsNormalForm_RejectsWrongMaskSize) {
+  NestedAbsProblem problem{};
+  taping(problem);
+
+  auto anf = ADOLC::ReducedAbsNormalForm::fromTape(problem.tapeId);
+  std::vector<double> x_vec(problem.x.begin(), problem.x.end());
+  auto callback = [](std::span<const double>, std::span<const double>,
+                     std::span<const double>) -> std::vector<bool> {
+    return std::vector<bool>{true, false};
+  };
+
+  BOOST_CHECK_THROW(
+      ADOLC::abs_normal_reduced(problem.tapeId, x_vec, anf, callback),
+      ADOLCError::ADOLCError);
+}
+
+BOOST_AUTO_TEST_CASE(ReducedAbsNormalForm_RejectsShapeMismatch) {
+  NestedAbsProblem problem{};
+  taping(problem);
+
+  auto anf = ADOLC::ReducedAbsNormalForm::fromTape(problem.tapeId);
+  anf.resize(problem.dimOut, problem.dimIn, 0, problem.numSwitches - 1);
+  std::vector<double> x_vec(problem.x.begin(), problem.x.end());
+  auto callback = [](std::span<const double>, std::span<const double>,
+                     std::span<const double>) -> std::vector<bool> {
+    return std::vector<bool>{};
+  };
+
+  BOOST_CHECK_THROW(
+      ADOLC::abs_normal_reduced(problem.tapeId, x_vec, anf, callback),
+      ADOLCError::ADOLCError);
+}
+
+BOOST_AUTO_TEST_CASE(ReducedAbsNormalForm_UpdateConstsFalse) {
+  NestedAbsProblem problem{};
+  taping(problem);
+
+  auto anf = ADOLC::ReducedAbsNormalForm::fromTape(problem.tapeId);
+  anf.resize(problem.dimOut, problem.dimIn, problem.numSwitches,
+             problem.numSwitches);
+  std::fill(anf.cy.begin(), anf.cy.end(), 123.0);
+  std::fill(anf.cz.begin(), anf.cz.end(), 456.0);
+
+  std::vector<double> x_vec(problem.x.begin(), problem.x.end());
+  auto callback = [](std::span<const double>, std::span<const double>,
+                     std::span<const double> z) -> std::vector<bool> {
+    return std::vector<bool>(z.size(), true);
+  };
+
+  const int rc = ADOLC::abs_normal_reduced<ADOLC::UpdateConsts::False>(
+      problem.tapeId, x_vec, anf, callback);
+
+  BOOST_TEST(rc == 0);
+  checkCloseContainer(anf.cy, std::array<double, 1>{123.0}, "cy");
+  checkCloseContainer(anf.cz, std::array<double, 3>{456.0, 456.0, 456.0}, "cz");
+}
+
+BOOST_AUTO_TEST_CASE(ReducedAbsNormalForm_NoSwitches) {
+  const short tapeId = createNewTape();
+  setCurrentTape(tapeId);
+  currentTape().enableMinMaxUsingAbs();
+  trace_on(tapeId);
+  {
+    adouble a;
+    a <<= 0.5;
+    adouble f = a * a + 1.0;
+    double out;
+    f >>= out;
+  }
+  trace_off();
+
+  BOOST_TEST(get_num_switches(tapeId) == 0);
+
+  auto anf = ADOLC::ReducedAbsNormalForm::fromTape(tapeId);
+  std::vector<double> x{0.5};
+  bool called = false;
+  auto callback = [&](std::span<const double> x, std::span<const double> y,
+                      std::span<const double> z) -> std::vector<bool> {
+    called = true;
+    BOOST_TEST(x.size() == 1);
+    BOOST_TEST(y.size() == 1);
+    BOOST_TEST(z.empty());
+    return std::vector<bool>{};
+  };
+
+  BOOST_TEST(ADOLC::abs_normal_reduced(tapeId, x, anf, callback) == 0);
+  BOOST_TEST(called);
+  BOOST_TEST(anf.dims().m == 1);
+  BOOST_TEST(anf.dims().n == 1);
+  BOOST_TEST(anf.dims().s == 0);
+  BOOST_TEST(anf.dims().s_full == 0);
+  checkCloseContainer(anf.y, std::array<double, 1>{1.25}, "y");
+  checkCloseContainer(anf.cy, std::array<double, 1>{1.25}, "cy");
+  BOOST_TEST(anf.z.empty());
+  BOOST_TEST(anf.z_full.empty());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
