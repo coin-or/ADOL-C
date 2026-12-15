@@ -30,6 +30,20 @@ struct DenseShape : ANFShape {
 DenseShape getShapeFromTape(short tapeId);
 
 /**
+ * @brief Stores dimensions for a reduced abs-normal form.
+ *
+ * Extends `DenseShape` with `s_full`, the total number of switching variables
+ * recorded on the tape.
+ */
+struct ReducedDenseShape : DenseShape {
+  size_t s_full{};
+
+  constexpr ReducedDenseShape() = default;
+  constexpr ReducedDenseShape(size_t m, size_t n, size_t s, size_t s_full)
+      : DenseShape(m, n, s), s_full(s_full) {}
+};
+
+/**
  * @brief Dense abs-normal form container backed by contiguous storage.
  *
  * The flat `*_storage` vectors own the matrix entries, while `Y`, `J`, `Z`,
@@ -140,6 +154,65 @@ struct AbsNormalForm {
    * views are rebuilt to point into the resized contiguous storage.
    */
   void resize(Shape dims);
+};
+
+/**
+ * @brief Dense reduced abs-normal form.
+ *
+ * `z` stores only the kept switching variables, while `z_full` stores all
+ * switching variables recorded on the tape. The selector passed to
+ * `abs_normal_reduced` determines which entries are kept.
+ */
+struct ReducedAbsNormalForm : AbsNormalForm {
+  using Shape = ReducedDenseShape;
+
+  /// Principal dimensions including the full switching count.
+  Shape shape{};
+
+  /// Full switching-variable values at the evaluation point.
+  std::vector<double> z_full;
+
+  ~ReducedAbsNormalForm() = default;
+  ReducedAbsNormalForm() = default;
+
+  /**
+   * @brief Construct a dense reduced ABS-normal form.
+   */
+  explicit ReducedAbsNormalForm(Shape dims) { resize(dims); }
+
+  ReducedAbsNormalForm(ReducedAbsNormalForm &&) = default;
+  ReducedAbsNormalForm &operator=(ReducedAbsNormalForm &&) = default;
+
+  ReducedAbsNormalForm(const ReducedAbsNormalForm &) = delete;
+  ReducedAbsNormalForm &operator=(const ReducedAbsNormalForm &) = delete;
+
+  /**
+   * @brief Factory method that constructs a reduced Abs-normal form from an
+   * existing tape.
+   *
+   * Reads `s_full` directly from the tape's switch count and defaults the
+   * active switch count `s` to 0.
+   */
+  static ReducedAbsNormalForm fromTape(short tapeId);
+
+  /**
+   * @brief Clear all stored data, including full switching states.
+   */
+  void clear();
+
+  /// @brief Return the principal and reduced abs-normal form dimensions.
+  Shape dims() const { return shape; }
+
+  /**
+   * @brief Resize using a Shape struct.
+   */
+  void resize(Shape dims);
+
+  /**
+   * @brief Resize the dense reduced abs-normal form explicitly with 4
+   * parameters.
+   */
+  void resize(size_t m, size_t n, size_t s, size_t s_full);
 };
 
 } // namespace ADOLC
