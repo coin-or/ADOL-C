@@ -243,6 +243,15 @@ void ValueTape::start_trace() {
   num_eq_prod(0);
   numSwitches(0);
 
+  /* A new tape starts out entirely in memory. Retaping reuses the old stats
+   * array, and close_tape() only sets these flags for disk-backed tapes without
+   * clearing them otherwise. Reset them so that a re-taped in-memory tape does
+   * not make prepare_for()/prepare_rev() open stale tape files from an earlier
+   * disk-backed recording. */
+  tapestats(TapeInfos::OP_FILE_ACCESS, 0);
+  tapestats(TapeInfos::LOC_FILE_ACCESS, 0);
+  tapestats(TapeInfos::VAL_FILE_ACCESS, 0);
+
   /* Put operation denoting the start_of_the tape */
   put_op(start_of_tape);
 
